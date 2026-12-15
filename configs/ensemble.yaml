@@ -7,10 +7,10 @@ calibration:
 
 voting:
   normalize_by_family: true   # share weight budget fairly across distinct model families
-  min_seed_weight: 0.45       # require >= 45% weighted consensus on seed
-  min_grow_weight: 0.36       # softer grow consensus fills smooth dark interiors
-  soft_seed_threshold: 0.60   # fallback soft consensus threshold on weighted map
-  soft_grow_threshold: 0.34   # softer grow threshold fills interior while seed stays strict
+  min_seed_weight: 0.65
+  min_grow_weight: 0.55
+  soft_seed_threshold: 0.75
+  soft_grow_threshold: 0.45
   grow_bridge_kernel: 5       # bridge 2-3 px busbar gaps before filtering disconnected grow CCs
   rescue_model: crack_dark    # rescue high-confidence thin cracks corroborated by grow support
   rescue_seed_threshold: 0.85
@@ -19,7 +19,7 @@ voting:
 postprocess:
   close_kernel_size: 3        # bridge 1 px gaps in thin cracks before filtering
   close_iterations: 1
-  min_component_pixels: 30    # remove small normal-image speckles while keeping cracks
-  min_crack_span: 10          # keep shorter thin crack segments
+  min_component_pixels: 80    # remove small normal-image speckles while keeping cracks
+  min_crack_span: 20          # keep shorter thin crack segments
   max_area_pct: 0.65          # guard against runaway masks (falls back to tight seed)
   n_vis_per_group: 6

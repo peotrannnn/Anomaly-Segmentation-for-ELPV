@@ -2,7 +2,7 @@ name: crack_dark
 enabled: true
 tier: cheap
 family: classical
-weight: 2.5
+weight: 2.0
 split_by_cell_type: true
 input_mode: raw # uses raw intensities to detect absolute dark regions & cracks cleanly
 params:
