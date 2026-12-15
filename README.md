@@ -103,7 +103,7 @@ Trang Web gồm 2 tab chính:
 - **Tổng quát nhiều ảnh (Batch & Shuffle)**: xem lưới 4–24 ảnh cùng lúc (có chế độ lấy mẫu cân bằng `Defect / Borderline / Normal` và nút **Shuffle lô ảnh mới**), kèm KPI **Defect bắt được** và **Normal bị dính (>0.5%)** để tránh tune lệch về 1 vài ảnh.
 - **Soi chi tiết 1 ảnh**: xem 4 khung (*Ảnh gốc*, *Weighted Map*, *Hysteresis Stages*, *Pseudo-GT cuối*) và heatmap từng model, rồi bấm **Lưu cấu hình hiện tại vào `configs/`**.
 
-> Xem hướng dẫn chi tiết từng bước cho cả nhóm tại [WEB_TUNING_GUIDE.md](WEB_TUNING_GUIDE.md).
+> Xem hướng dẫn chi tiết từng bước cho cả nhóm tại [WEB_TUNING_GUIDE.md](WEB_TUNING_GUIDE.md) và lộ trình phát triển tiếp theo tại [PLAN.md](PLAN.md).
 
 ### Một số lệnh thử nghiệm nhanh (không cần train lại)
 ```bash
