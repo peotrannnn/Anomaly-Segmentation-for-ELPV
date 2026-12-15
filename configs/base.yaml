@@ -1,0 +1,29 @@
+project:
+  name: elpv-anomaly-segmentation
+  seed: 42
+  device: auto          # auto | cpu | cuda | mps
+  image_size: 224       # working spatial size for models & voting
+  output_mask_size: 300 # final pseudo-GT PNG size (matches original ELPV 300x300)
+
+paths:
+  raw_dir: data/raw/elpv
+  processed_dir: data/processed/elpv_clean
+  manual_review_csv: data/annotations/manual_review.csv
+  outputs_dir: outputs
+
+data:
+  normal_prob_threshold: 0.05
+  defect_prob_threshold: 0.95
+  val_fraction: 0.15            # stratified per cell_type (mono / poly)
+  exclude_flagged_normals: true # drop normal rows marked suspicious/defect in manual_review.csv
+  dead_cell:
+    enabled: true
+    max_p95_intensity: 40.0
+    max_mean_intensity: 25.0
+
+preprocessing:
+  denoise_method: median # none | median | gaussian
+  denoise_kernel: 3      # small kernel preserves 1-2 px cracks
+  use_clahe: true
+  clahe_clip_limit: 1.0  # gentle local contrast without blowing up poly grains
+  clahe_tile_grid: [8, 8]

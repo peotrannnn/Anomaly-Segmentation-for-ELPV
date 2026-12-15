@@ -1,0 +1,16 @@
+name: patchcore
+enabled: true
+tier: medium
+family: knn
+weight: 2.5
+split_by_cell_type: true
+input_mode: enhanced
+params:
+  backbone: resnet18     # swap to wide_resnet50_2 if GPU or higher compute budget
+  layers: [layer1, layer2]
+  coreset_size_mono: 2500
+  coreset_size_poly: 2500
+  knn_k: 3
+  batch_size: 16
+  chunk_size: 1500
+  smooth_sigma: 0.8

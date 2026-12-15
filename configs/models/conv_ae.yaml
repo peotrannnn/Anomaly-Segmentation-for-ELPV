@@ -1,0 +1,18 @@
+name: conv_ae
+enabled: true
+tier: medium
+family: reconstruction
+weight: 0.3
+split_by_cell_type: true
+input_mode: enhanced
+params:
+  base_channels: 24
+  latent_channels: 32
+  epochs: 25
+  batch_size: 16
+  lr: 0.0015
+  early_stop_patience: 6
+  l1_weight: 0.50
+  ssim_weight: 0.50
+  grad_score_weight: 0.25 # blend edge error with L1+SSIM during anomaly scoring
+  smooth_sigma: 1.0

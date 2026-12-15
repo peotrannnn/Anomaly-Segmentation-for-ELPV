@@ -1,0 +1,14 @@
+name: spatial_nb
+enabled: true
+tier: cheap
+family: statistical
+weight: 2.0
+split_by_cell_type: true
+input_mode: enhanced
+params:
+  backbone: resnet18
+  layers: [layer1, layer2]
+  grid_size: 28        # 28x28 spatial Gaussian Naive Bayes grid (fast & captures busbars/chamfer)
+  var_smoothing: 0.02  # variance floor (like sklearn GaussianNB var_smoothing)
+  batch_size: 16
+  smooth_sigma: 1.5

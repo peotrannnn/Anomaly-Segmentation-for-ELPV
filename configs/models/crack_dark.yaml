@@ -1,0 +1,13 @@
+name: crack_dark
+enabled: true
+tier: cheap
+family: classical
+weight: 2.5
+split_by_cell_type: true
+input_mode: raw # uses raw intensities to detect absolute dark regions & cracks cleanly
+params:
+  crack_scales: [3, 5, 9, 15]
+  dark_blur_sigmas: [15.0, 35.0]
+  crack_weight: 0.75
+  dark_weight: 0.65
+  smooth_sigma: 0.8

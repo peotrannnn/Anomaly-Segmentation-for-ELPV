@@ -1,0 +1,15 @@
+name: kmeans_patch
+enabled: true
+tier: cheap
+family: clustering
+weight: 2.0
+split_by_cell_type: true
+input_mode: enhanced
+params:
+  backbone: resnet18
+  layers: [layer1, layer2]
+  n_clusters_mono: 256
+  n_clusters_poly: 192
+  max_patches_fit: 50000
+  batch_size: 16
+  smooth_sigma: 0.8

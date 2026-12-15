@@ -1,0 +1,15 @@
+name: pca_patch
+enabled: true
+tier: cheap
+family: subspace
+weight: 1.0
+split_by_cell_type: true
+input_mode: enhanced
+params:
+  backbone: resnet18
+  layers: [layer1, layer2]
+  n_components_mono: 32
+  n_components_poly: 48
+  max_patches_fit: 40000
+  batch_size: 16
+  smooth_sigma: 0.8

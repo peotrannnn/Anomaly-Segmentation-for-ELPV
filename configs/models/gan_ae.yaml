@@ -1,0 +1,17 @@
+name: gan_ae
+enabled: true # optional plugin: enabled for full 6-model benchmark
+tier: heavy
+family: adversarial
+weight: 0.1
+split_by_cell_type: true
+input_mode: enhanced
+params:
+  base_channels: 24
+  latent_channels: 32
+  epochs: 25
+  batch_size: 16
+  lr_g: 0.001
+  lr_d: 0.0004
+  adv_weight: 0.05
+  early_stop_patience: 8
+  smooth_sigma: 1.0
