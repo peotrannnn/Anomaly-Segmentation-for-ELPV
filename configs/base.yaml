@@ -22,8 +22,16 @@ data:
     max_mean_intensity: 25.0
 
 preprocessing:
-  denoise_method: median # none | median | gaussian
-  denoise_kernel: 3      # small kernel preserves 1-2 px cracks
+  denoise_method: bilateral  # none | median | gaussian | bilateral
+  denoise_kernel: 5          # d=5 bilateral preserves crisp crack edges
+  bilateral_sigma_color: 22.0
+  bilateral_sigma_space: 22.0
+  use_illumination_norm: true
+  illumination_sigma: 45.0   # smooth vignetting estimate without erasing large dark defects
+  illumination_strength: 0.40
   use_clahe: true
-  clahe_clip_limit: 1.0  # gentle local contrast without blowing up poly grains
+  clahe_clip_limit: 1.6      # lifts faint cracks & low-contrast dark regions
   clahe_tile_grid: [8, 8]
+  use_sharpen: true
+  sharpen_amount: 0.35       # mild unsharp mask restores blurry crack edges
+  sharpen_sigma: 1.2

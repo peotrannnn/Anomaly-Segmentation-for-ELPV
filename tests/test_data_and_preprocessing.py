@@ -21,6 +21,31 @@ def test_gentle_preprocessor_preserves_shape_and_dtype():
     assert out.dtype == np.uint8
 
 
+def test_full_preprocessor_enhances_blurry_crack_and_vignetting():
+    # Darkened corners + blurry horizontal crack
+    y, x = np.mgrid[0:128, 0:128]
+    vignette = 175.0 - 0.008 * ((x - 64) ** 2 + (y - 64) ** 2)
+    vignette[62:65, 20:108] -= 25.0
+    img = np.clip(vignette, 20, 240).astype(np.uint8)
+
+    pre = ELPVPreprocessor(
+        denoise_method="bilateral",
+        denoise_kernel=5,
+        use_illumination_norm=True,
+        illumination_strength=0.4,
+        use_clahe=True,
+        clahe_clip_limit=1.6,
+        use_sharpen=True,
+        sharpen_amount=0.35,
+    )
+    out = pre(img)
+    assert out.shape == img.shape
+    assert out.dtype == np.uint8
+    crack_contrast = float(out[55, 64]) - float(out[63, 64])
+    raw_contrast = float(img[55, 64]) - float(img[63, 64])
+    assert crack_contrast > raw_contrast
+
+
 def test_prob_group_mapping():
     assert assign_prob_group(0.0) == "normal"
     assert assign_prob_group(1.0) == "defect"

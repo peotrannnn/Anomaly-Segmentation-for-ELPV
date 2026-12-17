@@ -95,3 +95,22 @@ def test_summarize_batch_results():
     assert stats["normal_total"] == 2
     assert stats["normal_fp"] == 1
     assert stats["fallback_count"] == 1
+
+
+def test_save_tuned_configs_domain_profile_preserves_other_domains(tmp_path):
+    cfg = load_config()
+    cfg_copy_dir = tmp_path / "configs"
+    shutil.copytree(cfg.root / "configs", cfg_copy_dir)
+
+    save_tuned_configs(
+        cfg,
+        model_enabled={"patchcore": True},
+        model_weights={"patchcore": 2.4, "pca_patch": 2.1},
+        ensemble_cfg=cfg.ensemble,
+        config_dir=cfg_copy_dir,
+        domain_profile="poly",
+    )
+    reloaded = load_config(cfg_copy_dir)
+    poly_cfg = reloaded.ensemble["voting"]["domains"]["poly"]
+    assert poly_cfg["model_weights"]["patchcore"] == 2.4
+    assert poly_cfg["model_weights"]["pca_patch"] == 2.1

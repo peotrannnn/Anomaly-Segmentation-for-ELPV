@@ -18,7 +18,7 @@ from matplotlib.patches import Patch
 from elpv_seg.calibration import CalibrationStats, load_calibrations
 from elpv_seg.config import ProjectConfig
 from elpv_seg.data import load_image_batch
-from elpv_seg.ensemble import compute_effective_weights, vote_single_image
+from elpv_seg.ensemble import resolve_domain_weights, vote_single_image
 from elpv_seg.evaluation import pick_representative_samples
 
 logger = logging.getLogger(__name__)
@@ -40,8 +40,10 @@ def plot_voting_walkthrough(
 
     calibs = load_calibrations(calib_file)
     specs = cfg.enabled_models(model_names)
-    norm_family = bool(cfg.ensemble.get("voting", {}).get("normalize_by_family", True))
-    weights = compute_effective_weights(specs, normalize_by_family=norm_family)
+    dom_weights = {
+        ct_k: resolve_domain_weights(specs, cfg.ensemble, cell_type=ct_k)
+        for ct_k in ("mono", "poly")
+    }
     split_ct = bool(cfg.ensemble.get("calibration", {}).get("split_by_cell_type", True))
 
     manifest = pd.read_csv(out_root / "splits" / "dataset_manifest.csv")
@@ -74,13 +76,15 @@ def plot_voting_walkthrough(
         if not cal_maps:
             continue
 
+        w_dom = dom_weights.get(ct, dom_weights["mono"])
         res = vote_single_image(
             calibrated_maps=cal_maps,
             calibrations=row_calibs,
-            weights=weights,
+            weights=w_dom,
             is_dead_cell=bool(row["is_dead_cell"]),
             ensemble_cfg=cfg.ensemble,
             output_size=cfg.image_size,
+            cell_type=ct,
         )
 
         fig, axes = plt.subplots(
@@ -105,7 +109,7 @@ def plot_voting_walkthrough(
             ax.contour(hm >= c.grow_threshold, levels=[0.5], colors="#facc15", linewidths=1.0)
             ax.contour(hm >= c.seed_threshold, levels=[0.5], colors="#ef4444", linewidths=1.4)
             ax.set_title(
-                f"{spec.name} (w={weights[spec.name]:.2f})\n"
+                f"{spec.name} (w={w_dom[spec.name]:.2f})\n"
                 f"g={c.grow_threshold:.2f}, s={c.seed_threshold:.2f}",
                 fontsize=8.5,
                 fontweight="bold",

@@ -131,3 +131,61 @@ def test_thin_crack_rescue_requires_corroborating_grow():
     )
     assert res["final_mask"][20, 25] == 255
     assert res["final_mask"][45, 25] == 0
+
+
+def test_anti_veto_and_image_gating_with_domain_override():
+    from elpv_seg.calibration import CalibrationStats
+
+    cal_cd = CalibrationStats("crack_dark", "poly", 10, 0.0, 1.0, 0.72, 0.42, 0.2, 0.2, 0.3)
+    cal_pc = CalibrationStats("patchcore", "poly", 10, 0.0, 1.0, 0.72, 0.42, 0.2, 0.2, 0.3)
+    cal_pca = CalibrationStats("pca_patch", "poly", 10, 0.0, 1.0, 0.72, 0.42, 0.2, 0.2, 0.3)
+
+    # Broad dark defect where crack_dark is 0.0, while patchcore & pca_patch strongly agree
+    hms = {
+        "crack_dark": np.zeros((64, 64), dtype=np.float32),
+        "patchcore": np.zeros((64, 64), dtype=np.float32),
+        "pca_patch": np.zeros((64, 64), dtype=np.float32),
+    }
+    hms["patchcore"][15:40, 15:40] = 0.90
+    hms["pca_patch"][15:40, 15:40] = 0.90
+
+    ens_cfg = {
+        "voting": {
+            "min_seed_weight": 0.80,
+            "min_grow_weight": 0.80,
+            "soft_seed_threshold": 0.90,
+            "soft_grow_threshold": 0.85,
+            "rescue_model": "crack_dark",
+            "domains": {
+                "poly": {
+                    "feature_min_seed_weight": 0.60,
+                    "feature_min_grow_weight": 0.50,
+                    "gating": {
+                        "enabled": True,
+                        "normal_upper": 0.30,
+                        "defect_lower": 0.45,
+                        "normal_strict_delta": 0.10,
+                        "defect_relax_delta": 0.10,
+                    },
+                }
+            },
+        },
+        "postprocess": {
+            "close_kernel_size": 3,
+            "close_iterations": 1,
+            "min_component_pixels": 10,
+            "min_crack_span": 8,
+            "max_area_pct": 0.65,
+        },
+    }
+    res = vote_single_image(
+        calibrated_maps=hms,
+        calibrations={"crack_dark": cal_cd, "patchcore": cal_pc, "pca_patch": cal_pca},
+        weights={"crack_dark": 0.34, "patchcore": 0.33, "pca_patch": 0.33},
+        is_dead_cell=False,
+        ensemble_cfg=ens_cfg,
+        output_size=64,
+        cell_type="poly",
+    )
+    assert res["pred_grade"] == "defect"
+    assert res["final_mask"][25, 25] == 255

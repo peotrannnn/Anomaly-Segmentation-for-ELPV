@@ -2,7 +2,7 @@ name: ocsvm_patch
 enabled: true
 tier: medium
 family: one_class
-weight: 1.25
+weight: 1.5
 split_by_cell_type: true
 input_mode: enhanced
 params:

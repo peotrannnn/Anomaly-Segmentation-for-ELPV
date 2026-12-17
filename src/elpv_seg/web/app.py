@@ -13,7 +13,11 @@ import streamlit as st
 from elpv_seg.calibration import CalibrationStats, load_calibrations
 from elpv_seg.config import ModelSpec, load_config
 from elpv_seg.data import load_image_batch
-from elpv_seg.ensemble import compute_effective_weights, vote_single_image
+from elpv_seg.ensemble import (
+    compute_effective_weights,
+    resolve_voting_config,
+    vote_single_image,
+)
 from elpv_seg.web.helpers import (
     adjust_calibration_stats,
     build_hysteresis_rgb,
@@ -31,7 +35,22 @@ st.set_page_config(
 )
 
 
-@st.cache_resource
+@st.cache_data
+def _load_cached_artifacts(
+    manifest_p: str,
+    calib_p: str,
+    summary_p: str,
+    m_mtime: int,
+    c_mtime: int,
+    s_mtime: int,
+):
+    del m_mtime, c_mtime, s_mtime
+    manifest = pd.read_csv(manifest_p)
+    calibs = load_calibrations(Path(calib_p))
+    summary = pd.read_csv(summary_p) if Path(summary_p).is_file() else None
+    return manifest, calibs, summary
+
+
 def _load_workspace():
     cfg = load_config()
     out_dir = cfg.path("outputs_dir")
@@ -42,9 +61,14 @@ def _load_workspace():
     if not manifest_p.is_file() or not calib_p.is_file():
         return cfg, None, None, None
 
-    manifest = pd.read_csv(manifest_p)
-    calibs = load_calibrations(calib_p)
-    summary = pd.read_csv(summary_p) if summary_p.is_file() else None
+    manifest, calibs, summary = _load_cached_artifacts(
+        str(manifest_p),
+        str(calib_p),
+        str(summary_p),
+        manifest_p.stat().st_mtime_ns,
+        calib_p.stat().st_mtime_ns,
+        summary_p.stat().st_mtime_ns if summary_p.is_file() else 0,
+    )
     return cfg, manifest, calibs, summary
 
 
@@ -102,6 +126,11 @@ def main() -> None:
         return
 
     # ------------------------------------------------------------------ Sidebar: Sample selector
+    if st.sidebar.button("Nạp lại config từ ổ đĩa (Reset sliders)", use_container_width=True):
+        st.cache_data.clear()
+        st.session_state.clear()
+        st.rerun()
+
     st.sidebar.header("1. Chọn mẫu kiểm tra")
     col_ct, col_grp = st.sidebar.columns(2)
     ct_filter = col_ct.selectbox("Loại cell", ["all", "mono", "poly"])
@@ -151,9 +180,25 @@ def main() -> None:
 
     # ------------------------------------------------------------------ Sidebar: Models & Weights
     st.sidebar.header("2. Trọng số & Bật/Tắt Model")
+    edit_profile = st.sidebar.radio(
+        "Hồ sơ tham số (Domain Profile)",
+        ["all (chung)", "mono", "poly"],
+        horizontal=True,
+        help="Chọn 'mono' hoặc 'poly' để chỉnh và lưu riêng cấu hình cho từng loại cell.",
+    )
+    dom_key = None if edit_profile.startswith("all") else edit_profile
+    v_cfg = resolve_voting_config(cfg.ensemble, cell_type=dom_key)
+    p_cfg = cfg.ensemble.get("postprocess", {})
+    dom_w_map = (
+        v_cfg.get("model_weights", {})
+        if isinstance(v_cfg.get("model_weights"), dict)
+        else {}
+    )
+
     norm_family = st.sidebar.checkbox(
         "Cân bằng theo family (normalize_by_family)",
-        value=bool(cfg.ensemble.get("voting", {}).get("normalize_by_family", True)),
+        value=bool(v_cfg.get("normalize_by_family", True)),
+        key=f"nf_{edit_profile}",
     )
     avail = set(_available_heatmap_models(cfg, Path(selected_id).stem))
     model_enabled: dict[str, bool] = {}
@@ -162,18 +207,23 @@ def main() -> None:
 
     for name, spec in sorted(cfg.models.items()):
         has_hm = name in avail
+        default_w = float(dom_w_map.get(name, spec.weight))
         with st.sidebar.expander(
             f"{name} ({spec.family})" + ("" if has_hm else " [chưa infer]"),
             expanded=spec.enabled and has_hm,
         ):
-            en = st.checkbox("Bật", value=spec.enabled and has_hm, key=f"en_{name}")
+            en = st.checkbox(
+                "Bật",
+                value=spec.enabled and has_hm,
+                key=f"en_{edit_profile}_{name}",
+            )
             w = st.slider(
                 "Trọng số (weight)",
                 0.0,
                 3.0,
-                float(spec.weight),
+                default_w,
                 0.05,
-                key=f"w_{name}",
+                key=f"w_{edit_profile}_{name}",
             )
             off = st.slider(
                 "Dịch ngưỡng seed/grow",
@@ -181,7 +231,7 @@ def main() -> None:
                 0.25,
                 0.0,
                 0.01,
-                key=f"off_{name}",
+                key=f"off_{edit_profile}_{name}",
             )
             model_enabled[name] = en
             model_weights[name] = w
@@ -189,29 +239,116 @@ def main() -> None:
 
     # ------------------------------------------------------------------ Sidebar: Voting & Post
     st.sidebar.header("3. Nút vặn Voting & Hysteresis")
-    v_cfg = cfg.ensemble.get("voting", {})
-    p_cfg = cfg.ensemble.get("postprocess", {})
-
     min_seed_w = st.sidebar.slider(
-        "min_seed_weight", 0.05, 0.90, float(v_cfg.get("min_seed_weight", 0.45)), 0.01
+        "min_seed_weight",
+        0.05,
+        0.90,
+        float(v_cfg.get("min_seed_weight", 0.45)),
+        0.01,
+        key=f"msw_{edit_profile}",
     )
     min_grow_w = st.sidebar.slider(
-        "min_grow_weight", 0.05, 0.90, float(v_cfg.get("min_grow_weight", 0.36)), 0.01
+        "min_grow_weight",
+        0.05,
+        0.90,
+        float(v_cfg.get("min_grow_weight", 0.36)),
+        0.01,
+        key=f"mgw_{edit_profile}",
     )
     soft_seed_t = st.sidebar.slider(
-        "soft_seed_threshold", 0.15, 0.95, float(v_cfg.get("soft_seed_threshold", 0.60)), 0.01
+        "soft_seed_threshold",
+        0.15,
+        0.95,
+        float(v_cfg.get("soft_seed_threshold", 0.60)),
+        0.01,
+        key=f"sst_{edit_profile}",
     )
     soft_grow_t = st.sidebar.slider(
-        "soft_grow_threshold", 0.10, 0.90, float(v_cfg.get("soft_grow_threshold", 0.34)), 0.01
+        "soft_grow_threshold",
+        0.10,
+        0.90,
+        float(v_cfg.get("soft_grow_threshold", 0.34)),
+        0.01,
+        key=f"sgt_{edit_profile}",
     )
     grow_bridge = st.sidebar.select_slider(
         "grow_bridge_kernel (nối busbar)",
         options=[0, 3, 5, 7],
         value=int(v_cfg.get("grow_bridge_kernel", 5)),
+        key=f"gbk_{edit_profile}",
+    )
+
+    use_anti_veto = st.sidebar.checkbox(
+        "Bật Anti-Veto (feature models tự đồng thuận)",
+        value=float(v_cfg.get("feature_min_seed_weight", 1.1)) <= 1.0,
+        key=f"av_en_{edit_profile}",
+    )
+    feat_seed_min = st.sidebar.slider(
+        "feature_min_seed_weight",
+        0.25,
+        0.95,
+        float(min(0.95, v_cfg.get("feature_min_seed_weight", 0.56))),
+        0.01,
+        disabled=not use_anti_veto,
+        key=f"av_s_{edit_profile}",
+    )
+    feat_grow_min = st.sidebar.slider(
+        "feature_min_grow_weight",
+        0.20,
+        0.90,
+        float(min(0.90, v_cfg.get("feature_min_grow_weight", 0.44))),
+        0.01,
+        disabled=not use_anti_veto,
+        key=f"av_g_{edit_profile}",
+    )
+
+    g_cfg = v_cfg.get("gating", {}) if isinstance(v_cfg.get("gating"), dict) else {}
+    use_gating = st.sidebar.checkbox(
+        "Bật Image-Level Gating (Normal/Border/Defect)",
+        value=bool(g_cfg.get("enabled", False)),
+        key=f"gat_en_{edit_profile}",
+    )
+    norm_upper = st.sidebar.slider(
+        "gating normal_upper",
+        0.10,
+        0.75,
+        float(g_cfg.get("normal_upper", 0.42)),
+        0.01,
+        disabled=not use_gating,
+        key=f"gat_nu_{edit_profile}",
+    )
+    def_lower = st.sidebar.slider(
+        "gating defect_lower",
+        max(0.15, round(norm_upper + 0.02, 2)),
+        0.90,
+        float(max(norm_upper + 0.02, float(g_cfg.get("defect_lower", 0.58)))),
+        0.01,
+        disabled=not use_gating,
+        key=f"gat_dl_{edit_profile}",
+    )
+    norm_strict = st.sidebar.slider(
+        "gating normal_strict_delta",
+        0.0,
+        0.25,
+        float(g_cfg.get("normal_strict_delta", 0.09)),
+        0.01,
+        disabled=not use_gating,
+        key=f"gat_ns_{edit_profile}",
+    )
+    def_relax = st.sidebar.slider(
+        "gating defect_relax_delta",
+        0.0,
+        0.25,
+        float(g_cfg.get("defect_relax_delta", 0.09)),
+        0.01,
+        disabled=not use_gating,
+        key=f"gat_dr_{edit_profile}",
     )
 
     use_rescue = st.sidebar.checkbox(
-        "Bật Thin-Crack Rescue", value=bool(v_cfg.get("rescue_model", "crack_dark"))
+        "Bật Thin-Crack Rescue",
+        value=bool(v_cfg.get("rescue_model", "crack_dark")),
+        key=f"res_en_{edit_profile}",
     )
     rescue_model = str(v_cfg.get("rescue_model", "crack_dark")) or "crack_dark"
     rescue_seed_t = st.sidebar.slider(
@@ -221,6 +358,7 @@ def main() -> None:
         float(v_cfg.get("rescue_seed_threshold", 0.85)),
         0.01,
         disabled=not use_rescue,
+        key=f"res_s_{edit_profile}",
     )
     rescue_grow_w = st.sidebar.slider(
         "rescue_min_grow_weight",
@@ -229,6 +367,7 @@ def main() -> None:
         float(v_cfg.get("rescue_min_grow_weight", 0.25)),
         0.01,
         disabled=not use_rescue,
+        key=f"res_g_{edit_profile}",
     )
 
     st.sidebar.header("4. Hậu xử lý Mask")
@@ -267,9 +406,19 @@ def main() -> None:
             "soft_seed_threshold": soft_seed_t,
             "soft_grow_threshold": soft_grow_t,
             "grow_bridge_kernel": grow_bridge,
+            "feature_min_seed_weight": feat_seed_min if use_anti_veto else 1.1,
+            "feature_min_grow_weight": feat_grow_min if use_anti_veto else 1.1,
             "rescue_model": rescue_model if use_rescue else "",
             "rescue_seed_threshold": rescue_seed_t,
             "rescue_min_grow_weight": rescue_grow_w,
+            "gating": {
+                "enabled": use_gating,
+                "top_pct": 0.01,
+                "normal_upper": norm_upper,
+                "defect_lower": def_lower,
+                "normal_strict_delta": norm_strict,
+                "defect_relax_delta": def_relax,
+            },
         },
         "postprocess": {
             "close_kernel_size": close_k,
@@ -398,8 +547,9 @@ def main() -> None:
                         else build_overlay_rgb(craw, cres["final_mask"])
                     )
                     cap = (
-                        f"{cid} | {crow['cell_type']} | {crow['prob_group']} "
-                        f"(p={crow['defect_probability']:.2f}) -> {100 * area:.1f}%"
+                        f"{cid} | {crow['cell_type']} | {crow['prob_group']} -> "
+                        f"đoán {cres['pred_grade']} ({cres['image_score']:.2f}) | "
+                        f"{100 * area:.1f}%"
                     )
                     gcols[idx % 4].image(img_show, caption=cap, use_container_width=True)
 
@@ -411,11 +561,18 @@ def main() -> None:
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Ảnh", f"{selected_id} ({row['cell_type']})")
         m2.metric(
-            "Xác suất lỗi nhãn",
+            "Nhãn gốc ELPV",
             f"{float(row['defect_probability']):.2f} ({row['prob_group']})",
         )
-        m3.metric("Diện tích Mask", f"{100.0 * (res['final_mask'] > 0).mean():.2f}%")
-        m4.metric("Trạng thái", str(res["status"]))
+        m3.metric(
+            "Dự đoán Gating / Điểm",
+            f"{res['pred_grade']} ({res['image_score']:.2f})",
+        )
+        m4.metric(
+            "Diện tích Mask",
+            f"{100.0 * (res['final_mask'] > 0).mean():.2f}%",
+            str(res["status"]),
+        )
 
         c1, c2, c3, c4 = st.columns(4)
         raw_u8 = (np.clip(raw_gray, 0, 1) * 255).astype(np.uint8)
@@ -444,10 +601,21 @@ def main() -> None:
 
     st.divider()
     save_col, info_col = st.columns([1, 3])
-    if save_col.button("Lưu cấu hình hiện tại vào configs/", type="primary"):
-        written = save_tuned_configs(cfg, model_enabled, model_weights, tuned_ensemble)
+    save_label = (
+        f"Lưu cấu hình ({edit_profile}) vào configs/"
+        if dom_key
+        else "Lưu cấu hình hiện tại vào configs/"
+    )
+    if save_col.button(save_label, type="primary"):
+        written = save_tuned_configs(
+            cfg,
+            model_enabled,
+            model_weights,
+            tuned_ensemble,
+            domain_profile=dom_key,
+        )
         st.success(
-            f"Đã lưu {len(written)} file config! "
+            f"Đã lưu {len(written)} file config ({edit_profile})! "
             "Chạy `uv run elpv vote` để áp dụng cho 2624 ảnh."
         )
     info_col.caption(

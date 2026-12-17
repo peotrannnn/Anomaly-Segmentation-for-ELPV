@@ -1,25 +1,76 @@
 calibration:
-  split_by_cell_type: true # calibrate mono and poly independently
-  lo_percentile: 80.0      # bottom 80% of normal val pixels map to 0.0
-  hi_percentile: 99.9      # top tail anchor mapped to 1.0
-  seed_percentile: 99.6    # strict top-0.4% seed suppresses false positives on normal cells
-  grow_percentile: 98.2    # tighter grow region hugs true defect boundaries
-
+  split_by_cell_type: true
+  lo_percentile: 80.0
+  hi_percentile: 99.9
+  seed_percentile: 99.6
+  grow_percentile: 98.2
 voting:
-  normalize_by_family: true   # share weight budget fairly across distinct model families
-  min_seed_weight: 0.65
-  min_grow_weight: 0.55
-  soft_seed_threshold: 0.75
-  soft_grow_threshold: 0.45
-  grow_bridge_kernel: 5       # bridge 2-3 px busbar gaps before filtering disconnected grow CCs
-  rescue_model: crack_dark    # rescue high-confidence thin cracks corroborated by grow support
+  normalize_by_family: true
+  min_seed_weight: 0.45
+  min_grow_weight: 0.36
+  soft_seed_threshold: 0.6
+  soft_grow_threshold: 0.34
+  grow_bridge_kernel: 5
+  rescue_model: crack_dark
   rescue_seed_threshold: 0.85
   rescue_min_grow_weight: 0.25
-
+  domains:
+    mono:
+      model_weights:
+        conv_ae: 1.78
+        crack_dark: 0.48
+        gan_ae: 0.41
+        kmeans_patch: 1.69
+        ocsvm_patch: 0.08
+        patchcore: 2.08
+        pca_patch: 0.59
+        quantum_kernel: 0.11
+        spatial_nb: 1.78
+      min_seed_weight: 0.351
+      min_grow_weight: 0.388
+      soft_seed_threshold: 0.476
+      soft_grow_threshold: 0.394
+      feature_min_seed_weight: 0.484
+      feature_min_grow_weight: 0.467
+      rescue_seed_threshold: 0.838
+      rescue_min_grow_weight: 0.19
+      gating:
+        enabled: true
+        top_pct: 0.01
+        normal_upper: 0.505
+        defect_lower: 0.85
+        normal_strict_delta: 0.138
+        defect_relax_delta: 0.057
+    poly:
+      model_weights:
+        conv_ae: 0.03
+        crack_dark: 0.01
+        gan_ae: 0.0
+        kmeans_patch: 1.17
+        ocsvm_patch: 0.48
+        patchcore: 0.87
+        pca_patch: 0.45
+        quantum_kernel: 0.28
+        spatial_nb: 5.72
+      min_seed_weight: 0.357
+      min_grow_weight: 0.357
+      soft_seed_threshold: 0.462
+      soft_grow_threshold: 0.389
+      feature_min_seed_weight: 0.581
+      feature_min_grow_weight: 0.541
+      rescue_seed_threshold: 0.822
+      rescue_min_grow_weight: 0.24
+      gating:
+        enabled: true
+        top_pct: 0.01
+        normal_upper: 0.563
+        defect_lower: 0.593
+        normal_strict_delta: 0.073
+        defect_relax_delta: 0.096
 postprocess:
-  close_kernel_size: 3        # bridge 1 px gaps in thin cracks before filtering
+  close_kernel_size: 3
   close_iterations: 1
-  min_component_pixels: 80    # remove small normal-image speckles while keeping cracks
-  min_crack_span: 20          # keep shorter thin crack segments
-  max_area_pct: 0.65          # guard against runaway masks (falls back to tight seed)
+  min_component_pixels: 30
+  min_crack_span: 10
+  max_area_pct: 0.65
   n_vis_per_group: 6

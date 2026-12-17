@@ -85,33 +85,54 @@ def save_tuned_configs(
     model_weights: dict[str, float],
     ensemble_cfg: dict[str, Any],
     config_dir: Path | None = None,
+    domain_profile: str | None = None,
 ) -> list[Path]:
     """Persist interactively tuned model toggles/weights and ensemble.yaml to disk."""
     target_dir = (config_dir or (cfg.root / "configs")).resolve()
     written: list[Path] = []
 
     ens_path = target_dir / "ensemble.yaml"
+    if domain_profile in ("mono", "poly"):
+        base_ens = load_yaml(ens_path) if ens_path.is_file() else dict(cfg.ensemble)
+        v_root = dict(base_ens.get("voting", {}))
+        domains = dict(v_root.get("domains", {}))
+        src_v = dict(ensemble_cfg.get("voting", {}))
+        src_v.pop("domains", None)
+        src_v["model_weights"] = {k: round(float(v), 3) for k, v in model_weights.items()}
+        domains[domain_profile] = src_v
+        v_root["domains"] = domains
+        base_ens["voting"] = v_root
+        base_ens["postprocess"] = ensemble_cfg.get("postprocess", base_ens.get("postprocess", {}))
+        ens_payload = base_ens
+    else:
+        ens_payload = dict(ensemble_cfg)
+        existing_domains = cfg.ensemble.get("voting", {}).get("domains")
+        if existing_domains and "domains" not in ens_payload.get("voting", {}):
+            ens_payload["voting"] = dict(ens_payload.get("voting", {}))
+            ens_payload["voting"]["domains"] = existing_domains
+
     ens_path.write_text(
-        yaml.safe_dump(ensemble_cfg, sort_keys=False, allow_unicode=True),
+        yaml.safe_dump(ens_payload, sort_keys=False, allow_unicode=True),
         encoding="utf-8",
     )
     written.append(ens_path)
 
-    models_dir = target_dir / "models"
-    for name in cfg.models:
-        m_path = models_dir / f"{name}.yaml"
-        if not m_path.is_file():
-            continue
-        data = load_yaml(m_path)
-        if name in model_enabled:
-            data["enabled"] = bool(model_enabled[name])
-        if name in model_weights:
-            data["weight"] = round(float(model_weights[name]), 3)
-        m_path.write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-            encoding="utf-8",
-        )
-        written.append(m_path)
+    if domain_profile not in ("mono", "poly"):
+        models_dir = target_dir / "models"
+        for name in cfg.models:
+            m_path = models_dir / f"{name}.yaml"
+            if not m_path.is_file():
+                continue
+            data = load_yaml(m_path)
+            if name in model_enabled:
+                data["enabled"] = bool(model_enabled[name])
+            if name in model_weights:
+                data["weight"] = round(float(model_weights[name]), 3)
+            m_path.write_text(
+                yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+            written.append(m_path)
 
     return written
 

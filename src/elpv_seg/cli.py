@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from elpv_seg.config import load_config
+from elpv_seg.ensemble import auto_tune_ensemble
 from elpv_seg.models import list_registered_models
 from elpv_seg.pipeline import (
     run_all,
@@ -103,6 +104,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_web = sub.add_parser("web", help="Launch interactive Streamlit tuning web lab.")
     p_web.add_argument("--port", type=int, default=8501, help="Port for Streamlit server.")
 
+    p_tune = sub.add_parser(
+        "auto-tune",
+        help="Automatically search per-domain (mono/poly) weights, voting, and gating params.",
+    )
+    p_tune.add_argument("--trials", type=int, default=75, help="Number of trials per domain.")
+    p_tune.add_argument("--max-per-group", type=int, default=50, help="Images/group in search.")
+    p_tune.add_argument("--dry-run", action="store_true", help="Report only without saving YAML.")
+
     return parser
 
 
@@ -161,6 +170,13 @@ def main(argv: list[str] | None = None) -> None:
             "--server.port", str(args.port),
         ]
         subprocess.run(cmd, check=True)
+    elif args.command == "auto-tune":
+        auto_tune_ensemble(
+            cfg,
+            n_trials=args.trials,
+            max_per_group=args.max_per_group,
+            apply=not args.dry_run,
+        )
 
 
 if __name__ == "__main__":

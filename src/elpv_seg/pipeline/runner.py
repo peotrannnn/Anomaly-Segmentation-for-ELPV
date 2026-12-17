@@ -21,7 +21,7 @@ from elpv_seg.calibration import (
 )
 from elpv_seg.config import ModelSpec, ProjectConfig
 from elpv_seg.data import load_image_batch, prepare_workspace_data
-from elpv_seg.ensemble import compute_effective_weights, vote_single_image
+from elpv_seg.ensemble import resolve_domain_weights, vote_single_image
 from elpv_seg.evaluation import (
     compute_image_auroc_table,
     compute_pixel_metrics,
@@ -278,11 +278,14 @@ def run_vote(
     infer_csv = paths["pseudo_gt"] / "inference_scores.csv"
     infer_df = pd.read_csv(infer_csv) if infer_csv.is_file() else manifest.copy()
 
-    norm_family = bool(cfg.ensemble.get("voting", {}).get("normalize_by_family", True))
-    weights = compute_effective_weights(
-        specs, normalize_by_family=norm_family, weight_overrides=weight_overrides
-    )
-    logger.info("Effective voting weights: %s", {k: round(v, 4) for k, v in weights.items()})
+    dom_weights = {
+        dom_k: resolve_domain_weights(
+            specs, cfg.ensemble, cell_type=dom_k, weight_overrides=weight_overrides
+        )
+        for dom_k in ("mono", "poly")
+    }
+    for dom_k, dw in dom_weights.items():
+        logger.info("Effective weights (%s): %s", dom_k, {k: round(v, 4) for k, v in dw.items()})
 
     split_ct = bool(cfg.ensemble.get("calibration", {}).get("split_by_cell_type", True))
     out_size = cfg.output_mask_size
@@ -303,6 +306,7 @@ def run_vote(
         stem = Path(iid).stem
         ct = str(row["cell_type"])
         dom = ct if split_ct else "all"
+        weights = dom_weights.get(ct, dom_weights["mono"])
 
         cal_maps: dict[str, np.ndarray] = {}
         row_calibs: dict[str, CalibrationStats] = {}
@@ -318,15 +322,13 @@ def run_vote(
             is_dead_cell=bool(row["is_dead_cell"]),
             ensemble_cfg=cfg.ensemble,
             output_size=out_size,
+            cell_type=ct,
         )
         final_mask = res["final_mask"]
         cv2.imwrite(str(paths["masks"] / f"{stem}.png"), final_mask)
 
         wmap = res["weighted_map"]
-        k = max(1, int(wmap.size * 0.01))
-        ens_score = 1.0 if bool(row["is_dead_cell"]) else float(
-            np.partition(wmap.ravel(), -k)[-k:].mean()
-        )
+        ens_score = float(res["image_score"])
         records.append(
             {
                 "image_id": iid,
@@ -335,6 +337,7 @@ def run_vote(
                 "prob_group": str(row["prob_group"]),
                 "is_dead_cell": bool(row["is_dead_cell"]),
                 "ensemble_score": ens_score,
+                "pred_grade": str(res["pred_grade"]),
                 "final_area": float((final_mask > 0).mean()),
                 "used_fallback": bool(res["used_fallback"]),
                 "status": str(res["status"]),
@@ -357,7 +360,9 @@ def run_vote(
 
     vote_df = pd.DataFrame(records)
     merged = infer_df.merge(
-        vote_df[["image_id", "ensemble_score", "final_area", "used_fallback", "status"]],
+        vote_df[
+            ["image_id", "ensemble_score", "pred_grade", "final_area", "used_fallback", "status"]
+        ],
         on="image_id",
         how="left",
     )
@@ -365,7 +370,8 @@ def run_vote(
 
     summary_meta = {
         "n_images": int(len(vote_df)),
-        "weights": {k: round(v, 4) for k, v in weights.items()},
+        "weights_mono": {k: round(v, 4) for k, v in dom_weights["mono"].items()},
+        "weights_poly": {k: round(v, 4) for k, v in dom_weights["poly"].items()},
         "dead_cell_count": int(vote_df["is_dead_cell"].sum()),
         "fallback_count": int(vote_df["used_fallback"].sum()),
     }
@@ -430,8 +436,10 @@ def run_evaluate(
         models = _load_trained_models(cfg, specs)
         calibs = load_calibrations(paths["calib_file"])
         split_ct = bool(cfg.ensemble.get("calibration", {}).get("split_by_cell_type", True))
-        norm_family = bool(cfg.ensemble.get("voting", {}).get("normalize_by_family", True))
-        weights = compute_effective_weights(specs, normalize_by_family=norm_family)
+        dom_weights = {
+            ct_k: resolve_domain_weights(specs, cfg.ensemble, cell_type=ct_k)
+            for ct_k in ("mono", "poly")
+        }
 
         per_model_cal: dict[str, np.ndarray] = {}
         for spec in specs:
@@ -463,10 +471,11 @@ def run_evaluate(
             res = vote_single_image(
                 calibrated_maps=c_maps,
                 calibrations=c_stats,
-                weights=weights,
+                weights=dom_weights.get(ct, dom_weights["mono"]),
                 is_dead_cell=False,
                 ensemble_cfg=cfg.ensemble,
                 output_size=cfg.image_size,
+                cell_type=ct,
             )
             ens_masks[i] = res["final_mask"]
             ens_soft[i] = res["weighted_map"]
