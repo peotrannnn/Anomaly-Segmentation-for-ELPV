@@ -2,7 +2,7 @@ name: quantum_kernel
 enabled: true
 tier: medium
 family: quantum
-weight: 0.2
+weight: 0.5
 split_by_cell_type: true
 input_mode: enhanced
 params:

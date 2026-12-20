@@ -2,7 +2,7 @@ name: conv_ae
 enabled: true
 tier: medium
 family: reconstruction
-weight: 0.3
+weight: 0.6
 split_by_cell_type: true
 input_mode: enhanced
 params:

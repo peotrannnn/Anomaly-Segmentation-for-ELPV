@@ -2,7 +2,7 @@ name: pca_patch
 enabled: true
 tier: cheap
 family: subspace
-weight: 1.0
+weight: 2.0
 split_by_cell_type: true
 input_mode: enhanced
 params:

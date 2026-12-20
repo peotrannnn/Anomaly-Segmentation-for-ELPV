@@ -20,10 +20,17 @@ def test_load_config_discovers_all_models():
         "quantum_kernel",
     }.issubset(set(cfg.models))
     enabled = {m.name for m in cfg.enabled_models()}
-    assert "crack_dark" in enabled
-    assert "pca_patch" in enabled
-    assert "ocsvm_patch" in enabled
-    assert "quantum_kernel" in enabled
+    assert {
+        "conv_ae",
+        "crack_dark",
+        "kmeans_patch",
+        "patchcore",
+        "pca_patch",
+        "quantum_kernel",
+        "spatial_nb",
+    }.issubset(enabled)
+    assert "gan_ae" not in enabled
+    assert "ocsvm_patch" not in enabled
 
 
 def test_registry_matches_config_models():

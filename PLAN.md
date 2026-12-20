@@ -6,31 +6,31 @@ Tài liệu này tổng hợp lộ trình công việc tiếp theo cho cả nhó
 
 ## 1. Lộ trình thực hiện
 
-### Giai đoạn 1 — Cập nhật heatmap mới nhất *(đã hoàn thành trên máy chính)*
-- [x] Cập nhật lại `crack_dark` và chạy `uv run elpv train --models crack_dark --force` + `uv run elpv infer`.
-- [ ] Nếu thành viên khác chưa có thư mục `outputs/`, copy `outputs/` từ máy chính hoặc tự chạy lại `prepare -> train -> infer`.
+### Giai đoạn 1 — Tiền xử lý nâng cao & chạy lại 7 mô hình chủ lực
+- [x] Nâng cấp tiền xử lý trong `configs/base.yaml` (`bilateral`, cân bằng sáng/tối góc, `CLAHE`, làm nét nhẹ vết nứt mờ).
+- [x] Rút gọn pipeline xuống **7 mô hình** (`crack_dark`, `spatial_nb`, `kmeans_patch`, `pca_patch`, `patchcore`, `quantum_kernel`, `conv_ae`; tạm tắt `gan_ae` & `ocsvm_patch`) và cân bằng lại trọng số + ngưỡng `mono`/`poly`.
+- [ ] Chạy lại toàn bộ pipeline trên máy (`prepare --force -> train --force -> infer -> vote -> eval -> visualize`).
 
-### Giai đoạn 2 — Tune trọng số & ngưỡng trên Web
-- [ ] Chạy `uv sync --extra web` và `uv run elpv web`.
+### Giai đoạn 2 — Tune trọng số & ngưỡng trên Web (hoặc Auto-Tune)
+- [ ] Chạy `uv sync --extra web` và `uv run elpv web` (có thể chọn riêng hồ sơ `all`, `mono`, `poly`).
 - [ ] Dùng tab **Tổng quát nhiều ảnh (Batch & Shuffle)** kiểm tra trên nhiều lô `mono`/`poly` cân bằng (`Defect / Borderline / Normal`), tối ưu đồng thời:
-  - Tăng **Defect bắt được (`area > 0`)** (giữ vết nứt mảnh, không bị thu nhỏ quá mức).
+  - Bắt ổn định cả **crack mảnh, vết loang tối, mảnh vỡ/biến dạng**.
   - Giữ **Normal bị dính (`> 0.5%`)** ở mức thấp.
-- [ ] Dùng tab **Soi chi tiết 1 ảnh** để kiểm tra các ca khó hoặc ảnh có viền/thiết kế lạ.
-- [ ] Bấm **Lưu cấu hình hiện tại vào configs/**, sau đó chạy:
-  ```powershell
-  uv run elpv vote
-  uv run elpv eval
-  uv run elpv visualize --stage all
-  ```
-- [ ] Kiểm tra `git diff configs/` và push bộ config đã chốt lên GitHub.
+- [ ] *(Tùy chọn)* Dùng `uv run elpv auto-tune --dry-run` để tham khảo gợi ý từ máy trước khi chỉnh tay.
+- [ ] Bấm **Lưu cấu hình hiện tại vào configs/**, sau đó chạy `uv run elpv vote`, `uv run elpv eval`, `uv run elpv visualize --stage all` và push `configs/` lên GitHub.
 
 ### Giai đoạn 3 — Đánh giá & chốt bộ Pseudo-GT
-- [ ] Kiểm tra chỉ số trong `outputs/evaluation/report.md` (Held-out AUROC `mono`/`poly` và Synthetic Pixel-Dice / IoU).
+- [ ] Kiểm tra chỉ số trong `outputs/evaluation/report.md` (Held-out AUROC `mono`/`poly`, Normal FP Area và Synthetic Pixel-Dice / IoU).
 - [ ] Duyệt ngẫu nhiên ảnh kết quả trong `outputs/visualizations/voting/` để xác nhận chất lượng bộ mask `outputs/pseudo_gt/masks/*.png`.
 
-### Giai đoạn 4 — Huấn luyện mô hình Segmentation chính (Supervised) từ Pseudo-GT
-- [ ] Dùng cặp **(ảnh gốc, Pseudo-GT mask)** để huấn luyện một mô hình segmentation duy nhất cho giai đoạn suy luận thực tế (nhanh hơn và mượt hơn việc chạy ensemble nhiều mô hình).
-- [ ] Lưu ý khi train: ưu tiên tập ảnh `defect` rõ + `normal` sạch (`mask = 0`), hạn chế đưa các ca `fallback` vào tập train; kết hợp `BCEWithLogitsLoss + DiceLoss` để tránh mất cân bằng lớp với vết nứt mảnh.
+### Giai đoạn 4 — Huấn luyện mô hình Segmentation chính (Supervised) từ Pseudo-GT & Weighted Map
+- [ ] Huấn luyện một mô hình segmentation duy nhất từ dữ liệu đã tạo để suy luận nhanh và mượt hơn ensemble nhiều mô hình.
+- [ ] **Chiến lược nhãn đầu ra đề xuất (không chỉ dừng ở Mask nhị phân `{0, 255}`):**
+  1. **Cleaned Soft Target (`Weighted Map` lọc nền):** giữ giá trị liên tục `[0, 1]` của `weighted_map` trong vùng lỗi (`grow_mask` / trên ngưỡng nền) và ép nền sạch về `0.0` — giúp mô hình học được **mức độ nặng/mờ của lỗi** (Knowledge Distillation).
+  2. **Nhãn 3 cấp độ (`Tri-map`):** `0` = Nền, `1` = Vùng rìa (`kept_mask`), `2` = Lõi nặng (`seed_mask`) để phân tách tâm lỗi chắc chắn và vùng lan nhẹ.
+  3. **Confidence-Weighted Loss:** dùng `weighted_map` hoặc độ đồng thuận (`seed_votes` / `grow_votes`) làm trọng số từng pixel khi tính Loss (giảm trọng số ở vùng rìa mập mờ, tránh học vẹt nhiễu Pseudo-GT).
+  4. **Multi-Task (Mask + Severity + Nhãn cấp ảnh):** gắn thêm nhánh dự đoán đồng thời **Mask nhị phân** (`BCE + DiceLoss`), **Bản đồ mức độ sai** (`Weighted Map`), và **xác suất lỗi toàn ảnh `defect_probability`** từ nhãn thật ELPV.
+- [ ] Lưu ý lọc dữ liệu: ưu tiên tập `defect` rõ + `normal` sạch (`mask = 0`), hạn chế đưa các ca `fallback` vào tập train chính.
 
 ---
 

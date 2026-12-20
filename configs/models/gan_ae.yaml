@@ -1,5 +1,5 @@
 name: gan_ae
-enabled: true # optional plugin: enabled for full 6-model benchmark
+enabled: false # disabled to reduce CPU load; conv_ae covers reconstruction family
 tier: heavy
 family: adversarial
 weight: 0.1

@@ -2,7 +2,7 @@ name: spatial_nb
 enabled: true
 tier: cheap
 family: statistical
-weight: 2.0
+weight: 1.8
 split_by_cell_type: true
 input_mode: enhanced
 params:

@@ -1,5 +1,5 @@
 name: ocsvm_patch
-enabled: true
+enabled: false # disabled to lighten pipeline while keeping pca_patch & quantum_kernel
 tier: medium
 family: one_class
 weight: 1.5

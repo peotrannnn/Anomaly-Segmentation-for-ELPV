@@ -28,11 +28,11 @@ uv run ruff check src tests
 
 ```text
 configs/
-├── base.yaml                 # Đường dẫn, seed, tách mono/poly, phát hiện dead-cell
-├── ensemble.yaml             # Calibration riêng mono/poly, weighted consensus, hậu xử lý
-└── models/*.yaml             # Bật/tắt, trọng số, tier & hyperparameters cho từng model
+├── base.yaml                 # Đường dẫn, seed, tiền xử lý (bilateral/vignetting/CLAHE/sharpen), dead-cell
+├── ensemble.yaml             # Calibration & voting riêng mono/poly, gating, anti-veto, hậu xử lý
+└── models/*.yaml             # Bật/tắt, trọng số, tier & hyperparameters (mặc định bật 7 model chủ lực)
 src/elpv_seg/
-├── data/                     # Tải/verify ELPV, tiền xử lý nhẹ, tách normal train/val theo cell_type
+├── data/                     # Tải/verify ELPV, tiền xử lý giữ cạnh, tách normal train/val theo cell_type
 ├── models/
 │   ├── base.py               # BaseAnomalyModel tự động tách nhánh mono & poly
 │   ├── registry.py           # @register_model để cắm thêm model mới
@@ -40,16 +40,16 @@ src/elpv_seg/
 │   ├── statistical/          # spatial_nb: Position-wise Gaussian Naive Bayes
 │   ├── clustering/           # kmeans_patch: MiniBatchKMeans bình thường
 │   ├── subspace/             # pca_patch: PCA Subspace Reconstruction
-│   ├── one_class/            # ocsvm_patch: StandardScaler + RBF One-Class SVM
+│   ├── one_class/            # ocsvm_patch: StandardScaler + RBF One-Class SVM (tùy chọn, mặc định tắt)
 │   ├── knn/                  # patchcore: Greedy Coreset + Reflect-pad ResNet features
 │   ├── quantum/              # quantum_kernel: Data re-uploading 6-qubit Fidelity Kernel
 │   ├── reconstruction/       # conv_ae: Lightweight Fully-Conv AE (L1 + SSIM)
-│   └── adversarial/          # gan_ae: f-AnoGAN-lite (AE + PatchGAN Discriminator)
+│   └── adversarial/          # gan_ae: f-AnoGAN-lite (tùy chọn, mặc định tắt để giảm tải CPU)
 ├── calibration/              # Chuẩn hóa từng (model, cell_type) dựa trên tập normal_val
-├── ensemble/                 # Weighted consensus + Thin-crack rescue + Busbar bridge + Dead-cell guard
+├── ensemble/                 # Weighted consensus riêng mono/poly + Anti-veto + Gating + Auto-tune + Rescue
 ├── evaluation/               # Held-out AUROC (mono/poly) + Synthetic Defect Pixel Benchmark
 ├── visualization/            # Trực quan hóa từng giai đoạn (preprocessing, calibration, models, voting)
-└── web/                      # Trang Web Streamlit tinh chỉnh trọng số & ngưỡng trực tiếp
+└── web/                      # Trang Web Streamlit tinh chỉnh trọng số, domain profile & Batch/Shuffle
 ```
 
 ---
@@ -108,11 +108,14 @@ Trang Web gồm 2 tab chính:
 ### Một số lệnh thử nghiệm nhanh (không cần train lại)
 ```bash
 # Thử bật/chọn riêng một nhóm mô hình để so sánh (Leave-One-Out):
-uv run elpv vote --models crack_dark,spatial_nb,kmeans_patch,patchcore,pca_patch,ocsvm_patch
-uv run elpv eval --models crack_dark,spatial_nb,kmeans_patch,patchcore,pca_patch,ocsvm_patch
+uv run elpv vote --models crack_dark,spatial_nb,kmeans_patch,patchcore,pca_patch,quantum_kernel,conv_ae
+uv run elpv eval --models crack_dark,spatial_nb,kmeans_patch,patchcore,pca_patch,quantum_kernel,conv_ae
+
+# Chạy máy tự tìm trọng số & ngưỡng gợi ý riêng mono/poly (--dry-run để xem thử không ghi đè):
+uv run elpv auto-tune --trials 75 --dry-run
 
 # Thử đổi trọng số vote trong vài giây (dùng lại heatmap đã lưu từ bước infer):
-uv run elpv vote --weight patchcore=2.5 --weight crack_dark=2.5 --weight spatial_nb=2.0
+uv run elpv vote --weight patchcore=2.5 --weight crack_dark=2.5 --weight pca_patch=2.0
 uv run elpv eval
 
 # Soi trực quan các ảnh cụ thể hoặc từng giai đoạn riêng:
@@ -121,6 +124,8 @@ uv run elpv visualize --stage calibration
 uv run elpv visualize --stage models --ids ELPV_01760.png ELPV_00477.png
 uv run elpv visualize --stage voting --ids ELPV_01455.png ELPV_02445.png ELPV_02050.png
 ```
+
+> **Hướng mở rộng sang huấn luyện Supervised (xem chi tiết ở [PLAN.md](PLAN.md)):** Ngoài `outputs/pseudo_gt/masks/*.png`, giai đoạn `vote` còn tạo được `weighted_map` liên tục `[0, 1]`, `seed_mask` và `kept_mask` để làm **Cleaned Soft Target**, **Tri-map 3 cấp độ**, **Confidence-Weighted Loss**, hoặc **Multi-task** (kết hợp nhãn `defect_probability`) nhằm giữ lại cả mức độ nặng/nhẹ của lỗi.
 
 ### Kết quả đầu ra trong `outputs/`
 - `outputs/splits/` — danh sách ảnh (`dataset_manifest.csv`, `normal_train.csv`, `normal_val.csv`)
