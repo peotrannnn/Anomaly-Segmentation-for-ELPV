@@ -65,6 +65,7 @@ training:
 # Domain-specific overrides tuned for mono vs noisy polycrystalline (poly) grain textures
 domains:
   mono:
+    # Last verified run (RTX 3050): best_epoch=34/46, val_thr=0.50, dice=0.7612, iou=0.6446, auroc_cls=0.9630, auroc_mask=0.9680
     model:
       dropout: 0.15
     loss:
@@ -73,7 +74,10 @@ domains:
       epochs: 50
       lr: 0.001
       early_stop_patience: 12
+    evaluation:
+      threshold: 0.50
   poly:
+    # Last verified run (RTX 3050): best_epoch=57/60, val_thr=0.40, dice=0.3358, norm_clean=88.41%, auroc_cls=0.8902, auroc_mask=0.8815
     model:
       dropout: 0.25                 # stronger regularization against poly grain noise
     loss:
@@ -82,6 +86,8 @@ domains:
       epochs: 60
       lr: 0.0008
       early_stop_patience: 14
+    evaluation:
+      threshold: 0.40
 
 evaluation:
   threshold: 0.50                   # fallback threshold if auto_tune_threshold=false
