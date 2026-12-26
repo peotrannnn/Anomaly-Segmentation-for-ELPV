@@ -1,0 +1,93 @@
+# Configuration for Stage 4 Supervised Segmentation: Domain-Split Attention U-Net (Multi-Task)
+# Separate specialized models for 'mono' and 'poly' solar cells (matching the repo's split_by_cell_type design).
+# Strictly distinct from all unsupervised models used to generate Pseudo-GT.
+
+experiment:
+  name: attention_unet_domain_split
+  seed: 42
+  device: auto                      # auto | cuda | cpu
+  split_by_cell_type: true          # train & calibrate 'mono' and 'poly' separately
+  output_dir: outputs/supervised/attention_unet
+
+data:
+  summary_csv: outputs/pseudo_gt/summary.csv
+  masks_dir: outputs/pseudo_gt/masks
+  processed_images_dir: data/processed/elpv_clean
+  raw_images_dir: data/raw/elpv/images
+  input_source: enhanced            # enhanced (data/processed/elpv_clean) | raw
+  image_size: 224                   # working resolution (224 or 300)
+  use_cell_type_channel: false      # false when split_by_cell_type=true (each model is single-domain)
+  # Data hygiene rules matching PLAN.md
+  exclude_dead_cell: true
+  exclude_fallback: true
+  include_borderline: false         # focus on clear defect (prob>=0.95) & normal (prob<=0.05)
+  zero_mask_for_normal: true        # force clean mask=0 on normal images to suppress Pseudo-GT FP noise
+  drop_empty_defect_masks: true     # skip defect images whose Pseudo-GT mask has area == 0
+  # Stratified split ratios (by cell_type x prob_group)
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+
+augmentation:
+  enabled: true
+  hflip_prob: 0.5
+  vflip_prob: 0.5
+  rot90_prob: 0.5
+  brightness_jitter: 0.08           # gentle +/- intensity shift
+  contrast_jitter: 0.08             # gentle +/- contrast factor
+
+model:
+  architecture: attention_unet
+  base_channels: 32                 # 32 -> 64 -> 128 -> 256 -> 512 (~8.1M params per domain)
+  dropout: 0.15
+  use_multitask: true               # auxiliary head predicting true ELPV defect_probability
+
+loss:
+  bce_weight: 0.5
+  dice_weight: 0.5
+  bce_pos_weight: 1.5               # balanced foreground weight (overridden per domain below)
+  multitask_cls_weight: 0.25        # weight for auxiliary image-level ELPV label loss
+
+training:
+  epochs: 50
+  batch_size: 16
+  num_workers: 0                    # safe default on Windows
+  optimizer: adamw
+  lr: 0.001
+  weight_decay: 0.0001
+  min_lr: 0.00001
+  amp: true                         # mixed precision FP16 when running on CUDA
+  early_stop_patience: 12
+  grad_clip_norm: 1.0
+  best_metric: combined             # 0.55*defect_dice + 0.45*auroc - fp_penalty*normal_fp_area
+  normal_fp_penalty: 1.5            # penalizes normal false positives during best checkpoint selection
+
+# Domain-specific overrides tuned for mono vs noisy polycrystalline (poly) grain textures
+domains:
+  mono:
+    model:
+      dropout: 0.15
+    loss:
+      bce_pos_weight: 1.5
+    training:
+      epochs: 50
+      lr: 0.001
+      early_stop_patience: 12
+  poly:
+    model:
+      dropout: 0.25                 # stronger regularization against poly grain noise
+    loss:
+      bce_pos_weight: 1.0           # avoid over-predicting false positives on normal poly cells
+    training:
+      epochs: 60
+      lr: 0.0008
+      early_stop_patience: 14
+
+evaluation:
+  threshold: 0.50                   # fallback threshold if auto_tune_threshold=false
+  auto_tune_threshold: true         # sweep val thresholds per domain to optimize Dice vs normal FP
+  threshold_grid: [0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85]
+  threshold_fp_penalty: 2.0         # score = defect_dice - penalty * normal_fp_area on val
+  normal_fp_alert_area: 0.005       # 0.5% area threshold for normal false-positive check
+  num_vis_samples: 8                # samples shown in predictions_compare.png
+  num_attention_samples: 4          # defect samples shown in attention_maps.png
